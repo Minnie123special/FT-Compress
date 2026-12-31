@@ -8,6 +8,7 @@
 #include <wchar.h>
 #include "header.h"
 #include "fg.h"
+#include "menu.h"
 #define MEASURE (WM_APP+3)
 #define FINISH_COMPARE (WM_APP+4)
 #define CHECK_OUTPUT (WM_APP+5)
@@ -24,7 +25,7 @@ static WCHAR *names[]={L"ZIP   快速",L"ZIP   極限",L"7z   快速",L"7z   極
 static WCHAR *opts[]={L"-tzip -mx=1",L"-tzip -mx=9",L"-t7z -mx=1",L"-t7z -mx=9 -md=32m",L"-t7z -m0=PPMd -mmem=32m",L"A",L"B",L"C",L"D"};
 static WCHAR *ext[]={L"zip",L"zip",L"7z",L"7z",L"7z",L"ftz",L"ftz",L"ftz",L"ftz"};
 static WCHAR file[300],dir[300],status[600]=L"預設 F＋G   ·   選好檔案按「壓縮」，自動比較並選用最小的合格樣本。",result[600];
-static HWND win,buttons[7],autoButton;
+static HWND win,buttons[7],autoButton,menuButton;
 static HFONT font[3];
 static int busy,action,sel=5,folder,best=-1,fast=-1;
 static U total,sampled;
@@ -250,7 +251,10 @@ static DWORD WINAPI worker(void*unused){
  }}
  PostMessageW(win,DONE,0,0);return 0;
 }
+static void enableBrowser(void);
 static void refresh(void){
+ enableBrowser();
+ EnableWindow(menuButton,!busy);
  EnableWindow(autoButton,!busy);
  InvalidateRect(autoButton,NULL,FALSE);
  SetWindowTextW(buttons[2],automatic?L"自動壓縮":L"壓縮");
@@ -314,14 +318,28 @@ static void save(void){
  for(int i=0;i<N;i++){Row r=rows[i];fprintf(f,"%s,%llu,%llu,%llu,%.3f,%.3f,%.3f,%.3f,%d,%d\r\n",folder&&i>=5?treeid[i-5]:id[i],total,sampled,r.size,r.a,r.x,r.cpu,r.ram/1048576,r.ok==1,i==best);}
  if(fclose(f))MessageBoxW(win,L"寫入失敗。",L"CSV",0);
 }
+#include "explorer.h"
 static void paint(HWND h){
  PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);
- box(dc,(RECT){0,0,820,630},bg);
- label(dc,(RECT){24,7,430,62},L"FT Compress",2,white,0);
- label(dc,(RECT){430,9,796,62},L"實驗室    /    LAB   04     •     離線",0,mint,DT_RIGHT);
- box(dc,(RECT){24,66,512,122},panel);
- label(dc,(RECT){40,66,498,122},*file?caption:L"拖入檔案或整個資料夾，支援多選",1,white,DT_PATH_ELLIPSIS);
- label(dc,(RECT){24,130,796,165},status,0,mint,DT_PATH_ELLIPSIS);
+ box(dc,(RECT){0,0,width,height},bg);
+ label(dc,(RECT){20,4,206,58},L"FT Compress",2,white,0);
+ box(dc,(RECT){20,158,width-20,159},panel);
+ WCHAR summary[680];
+ if(view)swprintf(summary,680,L"壓縮設定   /   %ls",automatic?L"F＋G 自動選擇":names[sel]);
+ else swprintf(summary,680,L"%d 個項目   /   已選 %d 項   /   %ls   ·   %ls",nShown,pickCount,automatic?L"F＋G":names[sel],pickCount?caption:here);
+ label(dc,(RECT){20,height-73,width-20,height-42},summary,0,muted,DT_PATH_ELLIPSIS);
+ label(dc,(RECT){20,height-42,width-20,height-7},status,0,mint,DT_PATH_ELLIPSIS);
+ if(!view){
+  box(dc,(RECT){20,pageTop,178,pageTop+36},panel);
+  label(dc,(RECT){32,pageTop,174,pageTop+36},L"快速存取",1,mint,0);
+  box(dc,(RECT){201,64,width-231,100},panel);
+  box(dc,(RECT){width-219,64,width-19,100},panel);
+  label(dc,(RECT){width-217,64,width-169,100},L"搜尋",0,muted,DT_CENTER);
+  EndPaint(h,&ps);return;
+ }
+ box(dc,(RECT){20,64,width-20,100},panel);
+ label(dc,(RECT){32,64,width-30,100},*file?caption:L"請先選擇要比較的檔案或資料夾",1,white,DT_PATH_ELLIPSIS);
+ SetViewportOrgEx(dc,(width-820)/2,0,NULL);
  WCHAR*headers[]={L"壓縮設定",L"節省",L"壓縮 ms",L"解壓 ms",L"CPU ms",L"RAM MiB",L"驗證"};
  int x[]={34,186,295,392,489,590,693,786};
  for(int j=0;j<7;j++)label(dc,(RECT){x[j],166,x[j+1]-6,196},headers[j],0,muted,j?DT_RIGHT:0);
@@ -350,7 +368,7 @@ static void paint(HWND h){
  }else if(best>=0)swprintf(info,300,L"最小   %ls       /       壓縮最快   %ls       /       已選   %ls",names[best],names[fast],names[sel]);
  else swprintf(info,300,L"已選   %ls     ·     點選表格切換模式，壓縮與解壓會處理完整檔案。",names[sel]);
  label(dc,(RECT){24,490,796,527},info,0,white,0);
- label(dc,(RECT){24,582,796,620},L"F 或 G 回到自動模式   ·   點選表格或按 A–D 手動指定   ·   樣本最多 16 MiB",0,muted,0);
+ if(height>=646)label(dc,(RECT){24,530,796,562},L"F 或 G 回到自動模式   ·   點選表格或按 A–D 手動指定   ·   樣本最多 16 MiB",0,muted,0);
  EndPaint(h,&ps);
 }
 static void setMode(int index){
@@ -361,6 +379,16 @@ static void setMode(int index){
 }
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
+ case WM_SIZE:if(w!=SIZE_MINIMIZED)drawLayout();return 0;
+ case WM_GETMINMAXINFO:{MINMAXINFO *mi=(MINMAXINFO*)l;
+  RECT r={0,0,860,610};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+  mi->ptMinTrackSize.x=r.right-r.left;mi->ptMinTrackSize.y=r.bottom-r.top;return 0;}
+ case WM_MEASUREITEM:if(w==PLACES){((MEASUREITEMSTRUCT*)l)->itemHeight=35;return TRUE;}break;
+ case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:
+  SetBkColor((HDC)w,panel);SetTextColor((HDC)w,white);return (LRESULT)editBrush;
+ case WM_NOTIFY:detailsEvent((NMHDR*)l);return 0;
+ case WM_CONTEXTMENU:if((HWND)w==details){browserMenu();return 0;}break;
+ case PICK_CHANGE:if(selectionPending)syncSelected();return 0;
  case WM_DROPFILES:{
  HDROP d=(HDROP)w;WCHAR list[MAX_PICK][260],*paths[MAX_PICK];
  UINT count=DragQueryFileW(d,0xffffffff,NULL,0);
@@ -369,15 +397,20 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
    paths[i]=list[i];list[i][0]=0;
    if(DragQueryFileW(d,i,NULL,0)<260)DragQueryFileW(d,i,list[i],260);
   }
-  chooseMany(paths,(int)count);
+  chooseMany(paths,(int)count);parentOfChoice();
  }
  DragFinish(d);return 0;}
  case WM_KEYDOWN:
  if(!busy && w>='A' && w<='D'){setMode(5+(int)w-'A');return 0;}
  if(!busy&&(w=='F'||w=='G')){setMode(-1);return 0;}break;
  case WM_LBUTTONDOWN:{
- int y=HIWORD(l);if(!busy&&y>=198&&y<486&&LOWORD(l)>=24&&LOWORD(l)<796){int clicked=(y-198)/32;setMode(clicked);}return 0;}
+ int y=HIWORD(l);if(view&&!busy&&y>=198&&y<486&&LOWORD(l)>=(width-820)/2+24&&LOWORD(l)<(width-820)/2+796){int clicked=(y-198)/32;setMode(clicked);}return 0;}
  case WM_COMMAND:{
+ if(LOWORD(w)==FILTER&&HIWORD(w)==EN_CHANGE&&ready&&!changing&&!busy){fillList(0);return 0;}
+ if(LOWORD(w)==PLACES&&HIWORD(w)==LBN_SELCHANGE&&ready&&!changing){browse(PLACES);return 0;}
+ if(LOWORD(w)>=TAB_FILES&&LOWORD(w)<=RELOAD&&HIWORD(w)==BN_CLICKED){browse(LOWORD(w));return 0;}
+ if(selectionPending&&!busy)syncSelected();
+ if(LOWORD(w)==21&&!busy&&HIWORD(w)==BN_CLICKED){menuDialog(win);return 0;}
  if(LOWORD(w)==20&&!busy&&HIWORD(w)==BN_CLICKED){setMode(-1);return 0;}
  int k=LOWORD(w)-10;if(k<0||k>6||HIWORD(w)!=BN_CLICKED||!IsWindowEnabled(buttons[k]))return 0;
  if(k==5&&busy){InterlockedExchange(&stop,1);wcscpy(status,L"正在停止測試…");refresh();return 0;}
@@ -394,11 +427,11 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
   swprintf(list[count],260,L"%ls%ls%ls",p,p[wcslen(p)-1]==L'\\'?L"":L"\\",q);
   paths[count]=list[count];count++;q+=wcslen(q)+1;
  }
- chooseMany(paths,count);
+ chooseMany(paths,count);parentOfChoice();
  }return 0;}
  if(k==6){save();return 0;}
  comparing=k==1||(k==2&&automatic);
- if(comparing){reset();total=folder?0:sizeOf(file);}
+ if(comparing){reset();total=folder?0:sizeOf(file);changePage(1);}
  if(k==3&&input_version>=2&&meta.size>=(1ULL<<30)&&meta.size/100>total){
   WCHAR warn[260];swprintf(warn,260,L"此壓縮檔標示還原後約 %.2f GiB，超過壓縮檔的 100 倍。要繼續嗎？",meta.size/1073741824.0);
   if(MessageBoxW(win,warn,L"FT Compress",MB_ICONWARNING|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return 0;
@@ -423,31 +456,61 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  }else{rows[w].ok=-2;swprintf(status,600,L"比較中   %d / 9     ·     %ls",(int)w+1,names[w]);}
  refresh();return 0;
  case DONE:busy=0;comparing=0;
+ if((action==2||action==3)&&!stop&&*here)visit(here,0,1);
  wcscpy(status,stop?L"已停止，保留完成的測試結果。":result);refresh();return 0;
  case WM_DRAWITEM:{
  DRAWITEMSTRUCT *di=(void*)l;BOOL off=di->itemState&ODS_DISABLED;
+ if(di->CtlID==PLACES){
+  if(di->itemID>=(UINT)navCount)return TRUE;
+  RECT r=di->rcItem;int active=!!(di->itemState&ODS_SELECTED);
+  box(di->hDC,r,active?0x493d1d:panel);
+  if(active)box(di->hDC,(RECT){r.left,r.top,r.left+4,r.bottom},mint);
+  r.left+=12;label(di->hDC,r,sideText[di->itemID],0,active?mint:white,DT_END_ELLIPSIS);return TRUE;
+ }
  WCHAR name[80];GetWindowTextW(di->hwndItem,name,80);BOOL primary=(di->CtlID==12||(di->CtlID==20&&automatic))&&!off;
  box(di->hDC,di->rcItem,di->itemState&ODS_SELECTED?muted:primary?mint:panel);
  label(di->hDC,di->rcItem,name,1,off?0x927865:primary?bg:white,DT_CENTER);
+ if(di->CtlID==(UINT)(TAB_FILES+view)){
+  RECT line=di->rcItem;line.top=line.bottom-3;box(di->hDC,line,mint);
+ }
  if(di->itemState&ODS_FOCUS)DrawFocusRect(di->hDC,&di->rcItem);return TRUE;}
  case WM_PAINT:paint(h);return 0;
  case WM_CLOSE:if(busy){MessageBoxW(h,L"請先停止比較或等候工作完成。",L"FT",0);return 0;}break;
- case WM_DESTROY:PostQuitMessage(0);return 0;}
+ case WM_DESTROY:ready=0;free(files);free(shown);DeleteObject(editBrush);PostQuitMessage(0);return 0;}
  return DefWindowProcW(h,m,w,l);
 }
 int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR args,int show){
+ module=inst;CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
+ INITCOMMONCONTROLSEX ctrls={sizeof ctrls,ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};
+ if(!InitCommonControlsEx(&ctrls))return 1;
  DWORD len=GetModuleFileNameW(NULL,dir,260);if(!len||len>=245)return 1;
  wcscpy(wcsrchr(dir,L'\\'),L"\\engine");
  WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"FTLab";wc.hCursor=LoadCursor(NULL,IDC_ARROW);RegisterClassW(&wc);
- DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
- RECT rect={0,0,820,630};AdjustWindowRect(&rect,style,FALSE);
- win=CreateWindowW(wc.lpszClassName,L"FT Compress 0.4   /   壓縮實驗室",style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,NULL,NULL,inst,NULL);
+ DWORD style=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;
+ RECT rect={0,0,1020,680};AdjustWindowRect(&rect,style,FALSE);
+ win=CreateWindowW(wc.lpszClassName,L"FT Compress 0.4.1   /   檔案管理",style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,NULL,NULL,inst,NULL);
  if(!win)return 1;
- for(int i=0;i<3;i++)font[i]=CreateFontW(i==2?-32:i?-17:-15,0,0,0,i?700:400,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft JhengHei UI");
+ for(int i=0;i<3;i++)font[i]=CreateFontW(i==2?-26:i?-17:-15,0,0,0,i?700:400,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft JhengHei UI");
  LPCWSTR titles[]={L"選擇檔案",L"只比較",L"自動壓縮",L"解壓縮",L"進階壓縮",L"停止比較",L"匯出 CSV"};
  for(int i=0;i<7;i++)buttons[i]=CreateWindowW(L"BUTTON",titles[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,i?24+130*(i-1):672,i?530:66,i?122:124,i?48:56,win,(HMENU)(INT_PTR)(10+i),inst,NULL);
  autoButton=CreateWindowW(L"BUTTON",L"F＋G  自動",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,524,66,136,56,win,(HMENU)(INT_PTR)20,inst,NULL);
- DragAcceptFiles(win,TRUE);refresh();ShowWindow(win,show);
- int n;LPWSTR *av=CommandLineToArgvW(GetCommandLineW(),&n);if(av&&n>=2)chooseMany(av+1,n-1);LocalFree(av);
- MSG msg;while(GetMessageW(&msg,NULL,0,0)>0)if(msg.message==WM_KEYDOWN&&((msg.wParam>='A'&&msg.wParam<='D')||msg.wParam=='F'||msg.wParam=='G')&&!(GetKeyState(VK_CONTROL)&0x8000))SendMessageW(win,WM_KEYDOWN,msg.wParam,0);else if(!IsDialogMessageW(win,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ menuButton=CreateWindowW(L"BUTTON",L"右鍵選單",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,672,14,124,40,win,(HMENU)(INT_PTR)21,inst,NULL);
+ createBrowser();DragAcceptFiles(win,TRUE);refresh();ShowWindow(win,show);
+ int n;LPWSTR *av=CommandLineToArgvW(GetCommandLineW(),&n);if(av&&n>=2){
+  int button=shellButton(av[1]);
+  if(button&&n==3){
+   chooseMany(av+2,1);parentOfChoice();
+   if(pickCount==1){
+    if(IsWindowEnabled(buttons[button-10]))PostMessageW(win,WM_COMMAND,MAKEWPARAM(button,BN_CLICKED),(LPARAM)buttons[button-10]);
+    else MessageBoxW(win,L"無法執行此右鍵指令。請檢查檔案類型和檔頭。",L"FT Compress",MB_ICONWARNING);
+   }
+  }else if(!button){chooseMany(av+1,n-1);parentOfChoice();}
+ }
+ LocalFree(av);
+ MSG msg;
+ while(GetMessageW(&msg,NULL,0,0)>0){
+  if(browserKey(&msg))continue;
+  if(!IsDialogMessageW(win,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+ }
+ CoUninitialize();return 0;
 }

@@ -1,4 +1,19 @@
-﻿FT Compress   |   壓縮實驗室 0.4   |   Windows 10 / 11 x64
+﻿FT Compress   |   檔案管理 0.4.1   |   Windows 10 / 11 x64
+
+檔案瀏覽與壓縮比較
+解壓整包，開啟 FTCompress.exe。主畫面可放大或縮小，預設顯示程式資料夾。
+左側可到桌面、下載、文件、圖片、影片與磁碟機。雙擊資料夾進入，雙擊檔案會切換到壓縮比較。
+點欄位標題排序，按住 Ctrl 或 Shift 多選。檔案清單按右鍵可直接操作，無須安裝系統選單。
+搜尋只篩選目前資料夾的檔名。隱藏與系統項目不列出，壓縮整個資料夾仍可能包含這些檔案。
+Ctrl+L 輸入路徑，Ctrl+F 搜尋，Esc 清除搜尋，F5 重新整理，Alt+左或右回上頁或前進。
+Backspace 或 Alt+上回父目錄。Ctrl+Tab 切換頁面。多選上限 100 項。這版不提供直接執行、刪除或改名。
+
+Windows 檔案總管右鍵選單（可選）
+先把解壓後的整個程式資料夾放在固定位置，路徑不可含百分號。按右上角「右鍵選單」，閱讀提示並確認。
+只在目前使用者的 Software\Classes 下新增 FTCompressLab 選單項目，不變更預設檔案關聯。
+右鍵單一檔案或資料夾可自動壓縮，FTZ、ZIP、7z、RAR、TAR、GZ、BZ2、XZ、ZST 可解到新目錄，FTZ 另可驗證。
+Windows 11 若未見選項，請點「顯示其他選項」。移動或刪除程式前再按「右鍵選單」並確認移除。
+系統選單每次限一個來源。多選請使用主視窗。
 
 F＋G 預設自動壓縮
 1. 用 Windows「全部解壓縮」解開完整下載包，保留 engine 資料夾，開啟 FTCompress.exe。
@@ -59,7 +74,7 @@ FTZ 使用累積 CRC 檢查意外損壞，不含加密、原檔名或時間戳�
 超過 229 字元的輸入路徑請先縮短。
 比較過程會在使用者暫存目錄寫入未加密樣本，結束後嘗試清除。中途強制關閉可能殘留資料。
 僅比較作業支援主視窗停止按鈕。正式作業請等候完成，出錯後可能留有不完整輸出。
-請預留足夠空間，勿直接執行不明來源檔案。本版未簽章，Windows 介面尚未實機驗證。
+請預留足夠空間，勿直接執行不明來源檔案。本版未簽章，請先用副本測試。
 
 開發與測試
 F＋G 選擇邏輯、取樣與壓縮核心在 Linux 測試。四組來源各九種設定皆能還原。
@@ -67,13 +82,13 @@ F＋G 選擇邏輯、取樣與壓縮核心在 Linux 測試。四組來源各九�
 在 Linux 使用 B 模式打包三份相同的 3 MiB 隨機檔案，9 MiB 變成 3,145,885 bytes。
 三份不同的 3 MiB 隨機檔案則為 9,437,365 bytes。兩組還原皆逐位元組相符。
 FTZ3 四模式另測中文名稱、空目錄、重複和換序區塊，並拒絕 81 組異常輸入。
-Windows 版已交叉編譯，尚未在 Windows 桌面操作。執行檔未簽章。
+Windows 版已交叉編譯，右鍵整合仍需在自己的 Windows 桌面確認。執行檔未簽章。
 同版 Linux 7-Zip 與 Linux 編譯的 ftz.c 在四種樣本各九列還原比對通過。
 FTZ2 四種設定各完成 140 組還原測試，另通過 140 組 FTZ1 還原測試並拒絕 592 個損壞輸入。此為實驗版。
 engine 內的 7-Zip 26.07 x64 元件 © Igor Pavlov，來自 https://www.7-zip.org/
 隨附原始碼、License.txt、LGPL.txt。介面與 FTZ 原始碼在本目錄。
 Build with Zig 0.13 from this directory
-zig cc -target x86_64-windows-gnu lab.c -o FTCompress.exe -lcomdlg32 -lshell32 -lgdi32 -luser32 -lpsapi -O2 -s -Wl,--subsystem,windows
+zig cc -target x86_64-windows-gnu lab.c -o FTCompress.exe -lcomdlg32 -lshell32 -lgdi32 -luser32 -lpsapi -ladvapi32 -lcomctl32 -lole32 -luuid -lshlwapi -O2 -s -Wl,--subsystem,windows
 zig cc -target x86_64-windows-gnu ftz.c -municode -O2 -s -o engine/ftz.exe
 Optional FTZ tests with Python 3
 python test.py engine/ftz.exe
