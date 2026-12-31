@@ -1,16 +1,31 @@
-# FT Compress Lab
+# FT Compress Lab 0.3
 
-Windows x64 繁中離線壓縮實驗室。支援 ZIP、7z 和單檔實驗格式 FTZ。可比較九組設定，逐位元組驗證還原結果並匯出 CSV。
+適用於 Windows 10 / 11 x64 的離線壓縮工具。主介面使用繁體中文。
 
-## 0.2 版
+## 先試一次
 
-選取單一檔案後按 A、B、C 或 D，再按「壓縮」。把產生的檔案拖回視窗即可看到版本、偏好和原始大小，按「解壓縮」自動還原。可讀舊版 FTZ1。
+1. 將 Windows 發行包完整解壓，開啟 FTCompress.exe。
+2. 複製 demo.log 兩次，將三份檔案一起拖入。按 B，再按「壓縮」。
+3. 將 FT-Pack.ftz 拖回視窗，按「驗證 FTZ」或「解壓縮」。還原後三份檔案各自獨立。
 
-[檔頭及區塊規格](FORMAT.md) · [完整操作說明](README.txt)
+## 這版有哪些選項
 
-## 建置與測試
+- 單檔可實測九組設定、驗證還原結果及匯出 CSV。FTZ 單檔沿用 FTZ2。
+- 多檔與目錄支援 ZIP、7z 或 FTZ3。FTZ3 逐塊比對，將重複內容存為參照。
+- A 體積優先、B 快速壓縮、C 快速還原、D 影音無損。FTZ 直接在檔頭記錄選項。
+- 驗證功能讀取 FTZ1、FTZ2、FTZ3，無須寫出還原檔。
+- FTZ 仍是實驗格式，重要檔案請保留原檔。
 
-- 使用 Zig 0.13 交叉編譯，指令詳見 README.txt。將 7-Zip x64 的 7z.exe、7zG.exe、7z.dll 放入 engine 目錄。Windows 發行包已附這些元件、授權及對應原始碼。
-- 在 Linux 可用 `cc -O2 ftz.c -o ftz`，再執行 `python3 test.py ./ftz`。有 0.1 版執行檔時可加在最後測試跨版本還原。
-- 在 Windows 執行 `python test.py engine/ftz.exe`。命令列壓縮範例為 `engine\ftz.exe a demo.log demo.log.ftz B`，還原使用 `engine\ftz.exe x demo.log.ftz restored.log`。
-- FTZ 屬實驗性格式，請另留原檔。未在 Windows 桌面驗證介面。
+[操作說明與測試方法](README.txt) · [格式規格](FORMAT.md)
+
+## 從原始碼測試
+
+Linux 上可執行以下指令，Python 需 3.9 以上。Windows 建置和測試指令見操作說明。
+
+```sh
+cc -O2 ftz.c -o ftz
+python3 test.py ./ftz
+python3 test_tree.py ./ftz
+```
+
+Git 版本紀錄包含介面、FTZ 核心、規格與測試。Windows 發行包另附 7-Zip 26.07 x64 元件、授權和對應原始碼。手動建置時，需另將 7z.exe、7zG.exe、7z.dll 放入 engine 目錄。
