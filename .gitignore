@@ -1,0 +1,12 @@
+engine/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.o
+*.ftz
+*.zip
+*.7z
+*.csv
+__pycache__/
+/ftz
