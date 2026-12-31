@@ -53,6 +53,7 @@ static void drawRow(DRAWITEMSTRUCT *di){
  Item *it=files+shown[row];HDC dc=di->hDC;
  RECT r=di->rcItem;int y=(r.top+r.bottom)/2;
  int checked=!!(di->itemState&ODS_SELECTED);
+ RECT area;GetClientRect(details,&area);r.right=area.right;
  box(dc,r,checked?RGB(224,241,255):PAPER);
  box(dc,(RECT){14,r.bottom-1,r.right-12,r.bottom},RGB(241,244,248));
  tick(dc,27,y,checked);
@@ -101,7 +102,7 @@ static void drawButton(DRAWITEMSTRUCT *di){
   LPCWSTR syms[]={L"\xe72b",L"\xe72a",L"\xe74a",L"\xe72c"};
   symbol(dc,x,y,syms[id-GO_BACK],ink);
  }else if(id==ORDER||id==KIND||id==PLACES){
-  symbol(dc,17,y,id==ORDER?L"\xe8cb":id==KIND?L"\xe71c":L"\xe8b7",ink);
+  symbol(dc,17,y,id==ORDER?L"\xe8cb":id==KIND?L"\xe71c":L"\xe734",ink);
   RECT t={33,0,r.right-21,r.bottom};
   label(dc,t,id==ORDER?columns[sortBy]:id==KIND?kinds[typeFilter]:name,0,ink,DT_LEFT);
   symbol(dc,r.right-14,y,L"\xe70d",ink);

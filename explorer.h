@@ -133,8 +133,8 @@ static int visit(LPCWSTR path,int record,int keep){
   }
   wcscpy(history[++cursor],full);histCount=cursor+1;
  }
- wcscpy(here,full);SetWindowTextW(address,here);
- if(record){typeFilter=0;SetWindowTextW(filter,L"");}
+ int moved=_wcsicmp(here,full)!=0;wcscpy(here,full);SetWindowTextW(address,here);
+ if(record||moved){typeFilter=0;SetWindowTextW(filter,L"");}
  changing--;fillList(keep);
  return 1;
 fail:
@@ -326,7 +326,7 @@ static void drawLayout(void){
  placeControl(bar[2],176,13,123,36,!view);
  placeControl(tabs[0],view?18:310,13,84,36,view||width>=1000);
  placeControl(tabs[1],view?108:width>=1000?400:312,13,92,36,1);
- placeControl(buttons[0],width-search-202,12,126,38,1);
+ placeControl(buttons[0],view?width-196:width-search-202,12,126,38,1);
  placeControl(filter,width-search-33,20,search-45,23,!view);
  placeControl(bar[3],width-53,13,40,36,1);
  placeControl(autoButton,14,71,138,34,1);

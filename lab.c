@@ -274,6 +274,7 @@ static void refresh(void){
  InvalidateRect(win,NULL,FALSE);
 }
 static void reset(void){memset(rows,0,sizeof rows);best=fast=-1;sampled=0;}
+static void niceSize(U bytes,WCHAR *out);
 static void chooseMany(WCHAR **paths,int count){
  if(count<1||count>MAX_PICK){MessageBoxW(win,L"一次最多選 100 個項目。大量檔案請拖入整個資料夾。",L"FT",0);return;}
  WCHAR temp[MAX_PICK][260];
@@ -308,7 +309,21 @@ static void chooseMany(WCHAR **paths,int count){
  if(input_version>=2)swprintf(status,600,L"FTZ%d   /   %ls   ·   原始大小 %llu B   ·   可直接驗證或解壓縮",input_version,names[meta.profile-'A'+5],(U)meta.size);
  else if(input_version==1)wcscpy(status,L"FTZ1 舊版檔案   ·   按解壓縮即可自動還原，舊版未記錄偏好。");
  else if(input_version<0)wcscpy(status,L"FTZ 檔頭損壞或版本不支援，已停用解壓縮。");
- else wcscpy(status,L"按「自動壓縮」比較九種設定並建立壓縮檔，或按「只比較」查看結果。");refresh();
+ else{
+  U sum=0;int complete=1,hasDir=0;
+  for(int i=0;i<count;i++){
+   if(GetFileAttributesW(picked[i])&FILE_ATTRIBUTE_DIRECTORY){hasDir=1;break;}
+   U value=sizeOf(picked[i]);if(value==~0ULL||value>~0ULL-sum){complete=0;break;}
+   sum+=value;
+  }
+  if(hasDir)wcscpy(status,L"已包含資料夾，開始處理後會統計內容大小。");
+  else if(!complete)wcscpy(status,L"讀取檔案大小失敗，請確認檔案仍可存取。");
+  else{
+   WCHAR value[50];niceSize(sum,value);
+   swprintf(status,600,L"合計 %ls     ·     按右鍵或點選「⋯」查看更多操作",value);
+  }
+ }
+ refresh();
 }
 static void save(void){
  WCHAR p[260]=L"FT-results.csv";OPENFILENAMEW of={0};of.lStructSize=sizeof of;of.hwndOwner=win;

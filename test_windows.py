@@ -120,9 +120,6 @@ with tempfile.TemporaryDirectory() as tmp:
         click(47)
         assert send(child(hwnd,39),0x1032,0,0)==2
         print("PASS: select all, clear, individual checkboxes and sort")
-        setedit(36,r"C:\Users\FT\Downloads")
-        time.sleep(.2)
-        preview()
         move(hwnd,20,20,890,490,True)
         click(31)
         assert not visible(child(hwnd,39))
@@ -142,6 +139,27 @@ with tempfile.TemporaryDirectory() as tmp:
         click(34)
         assert count()==4
         print('PASS: tabs, live filter, resize, address, back, forward and parent',flush=True)
+        close()
+        # A dedicated directory of synthetic inputs for the UI capture.
+        import zipfile
+        samples=root/'Downloads'
+        samples.mkdir()
+        (samples/'專案備份').mkdir()
+        first=samples/'材質包清單.txt'
+        second=samples/'遊戲紀錄.log'
+        first.write_bytes(b'Pack\n'*4000)
+        second.write_bytes(b'Game log\n'*345000)
+        with zipfile.ZipFile(samples/'模組備份.zip','w') as z:
+            z.write(first,first.name)
+            z.write(second,second.name)
+        (samples/'demo.ftz').write_bytes(arc.read_bytes())
+        (samples/'FT Compress 使用說明.md').write_text('FT Compress\n'*820)
+        launch(first,second)
+        wait(lambda:count()==6,'preview items')
+        move(hwnd,20,20,1100,538,True)
+        setedit(36,r"C:\Users\FT\Downloads")
+        time.sleep(.2)
+        preview()
         close()
         launch('--ft-extract',arc)
         restored=root/'demo.ftz.unpacked'/'demo'
