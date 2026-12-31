@@ -137,17 +137,36 @@ if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="gi
     def dialog_button(button):
         x=None
         while True:
-            x=find(None,x,"#32770",None)
+            x=find(None,x,None,None)
             if not x:return None
             pid=w.DWORD()
             owner(x,ct.byref(pid))
-            if pid.value==app.pid and visible(x) and enabled(x) and child(x,button):
+            if pid.value==app.pid and x!=hwnd and visible(x) and enabled(x) and child(x,button):
                 return x
     def toggle():
-        post(hwnd,273,21,child(hwnd,21))
+        post(child(hwnd,21),0xF5,0,0)
         for button in (6,1):
-            x=wait(lambda:dialog_button(button),'confirmation',10)
-            post(x,273,button,child(x,button))
+            try:
+                x=wait(lambda:dialog_button(button),f'confirmation {button}',8)
+            except TimeoutError:
+                x=None
+                while True:
+                    x=find(None,x,None,None)
+                    if not x:break
+                    pid=w.DWORD()
+                    owner(x,ct.byref(pid))
+                    if pid.value!=app.pid:continue
+                    a=ct.create_unicode_buffer(600)
+                    send(x,13,len(a),ct.addressof(a))
+                    print('FT dialog:',a.value.encode('unicode_escape'),visible(x),enabled(x),child(x,6),child(x,1))
+                    for i in (65535, -1, 1, 6, 7):
+                        if child(x,i):
+                            send(child(x,i),13,len(a),ct.addressof(a))
+                            print(i,a.value.encode('unicode_escape'))
+                print('state',state())
+                raise
+            print("Click",button)
+            post(child(x,button),0xF5,0,0)
             wait(lambda:not visible(x) or not child(x,button),'closing dialog',10)
         wait(lambda:enabled(hwnd),'return to app',5)
     assert not state()
