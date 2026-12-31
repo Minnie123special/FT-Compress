@@ -137,37 +137,19 @@ if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="gi
     def dialog_button(button):
         x=None
         while True:
-            x=find(None,x,None,None)
+            x=find(None,x,"#32770",None)
             if not x:return None
             pid=w.DWORD()
             owner(x,ct.byref(pid))
-            if pid.value==app.pid and x!=hwnd and visible(x) and enabled(x) and child(x,button):
+            if pid.value==app.pid and x!=hwnd and visible(x) and enabled(x) and (not button or child(x,button)):
                 return x
     def toggle():
         post(child(hwnd,21),0xF5,0,0)
-        for button in (6,1):
-            try:
-                x=wait(lambda:dialog_button(button),f'confirmation {button}',8)
-            except TimeoutError:
-                x=None
-                while True:
-                    x=find(None,x,None,None)
-                    if not x:break
-                    pid=w.DWORD()
-                    owner(x,ct.byref(pid))
-                    if pid.value!=app.pid:continue
-                    a=ct.create_unicode_buffer(600)
-                    send(x,13,len(a),ct.addressof(a))
-                    print('FT dialog:',a.value.encode('unicode_escape'),visible(x),enabled(x),child(x,6),child(x,1))
-                    for i in (65535, -1, 1, 6, 7):
-                        if child(x,i):
-                            send(child(x,i),13,len(a),ct.addressof(a))
-                            print(i,a.value.encode('unicode_escape'))
-                print('state',state())
-                raise
-            print("Click",button)
-            post(child(x,button),0xF5,0,0)
-            wait(lambda:not visible(x) or not child(x,button),'closing dialog',10)
+        confirm=wait(lambda:dialog_button(6),'install/remove prompt',10)
+        post(child(confirm,6),0xF5,0,0)
+        wait(lambda:not visible(confirm) or not child(confirm,6),'closing confirmation',10)
+        info=wait(lambda:dialog_button(None),'result message',10)
+        post(info,16,0,0)  # WM_CLOSE for the single-button status box
         wait(lambda:enabled(hwnd),'return to app',5)
     assert not state()
     try:
