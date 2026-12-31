@@ -106,7 +106,7 @@ static int pack(FILE*f,FILE*g,int profile){
  int64_t end=ftello(f);
  if(end<0||fseeko(f,0,SEEK_SET))return 0;
 #endif
- if(!write_header(g,profile,(uint64_t)end))return 0;
+ if(!write_header(g,profile,(uint64_t)end,2))return 0;
  int n;uint32_t chain=0;
  while((n=fread(plain,1,BLOCK_BYTES,f))){
   if(end<n)return 0;
@@ -118,19 +118,7 @@ static int pack(FILE*f,FILE*g,int profile){
  }
  return !end&&!ferror(f)&&put32(g,0)&&put32(g,chain);
 }
-static int unpack(FILE*f,FILE*g){
- FtzHeader h;
- if(read_header(f,&h)<1)return 0;
- uint32_t n,k,sum,chain=0;
- while(get32(f,&n)){
-  if(!n)return !h.size&&get32(f,&sum)&&sum==chain&&getc(f)==EOF&&!ferror(f);
-  if(n>BLOCK_BYTES||!get32(f,&k)||!k||k>n||!get32(f,&sum))return 0;
-  if(h.version==2){
-   if(n>h.size || (n<BLOCK_BYTES && n!=h.size))return 0;
-   h.size-=n;
-  }
-  int tag=getc(f);
-  if(!permitted(h.profile,tag)||fread(one,1,k,f)!=k)return 0;
+static int restore_block(int tag,uint32_t k,uint32_t n){
   if(tag==0){if(k!=n)return 0;memcpy(plain,one,n);}
   else if(tag==6){if(k!=1)return 0;memset(plain,one[0],n);}
   else {
@@ -141,40 +129,56 @@ static int unpack(FILE*f,FILE*g){
     for(unsigned i=stride;i<n;i++)plain[i]+=plain[i-stride];
    }
   }
+  return 1;
+}
+static int unpack(FILE*f,FILE*g){
+ FtzHeader h;
+ if(read_header(f,&h)<1||h.version>2)return 0;
+ uint32_t n,k,sum,chain=0;
+ while(get32(f,&n)){
+  if(!n)return !h.size&&get32(f,&sum)&&sum==chain&&getc(f)==EOF&&!ferror(f);
+  if(n>BLOCK_BYTES||!get32(f,&k)||!k||k>n||!get32(f,&sum))return 0;
+  if(h.version==2){
+   if(n>h.size || (n<BLOCK_BYTES && n!=h.size))return 0;
+   h.size-=n;
+  }
+  int tag=getc(f);
+  if(!permitted(h.profile,tag)||fread(one,1,k,f)!=k)return 0;
+  if(!restore_block(tag,k,n))return 0;
   chain=chain*16777619u+crc(plain,n);
-  if(chain!=sum||fwrite(plain,1,n,g)!=n)return 0;
+  if(chain!=sum||(g&&fwrite(plain,1,n,g)!=n))return 0;
  }return 0;
 }
+#include "archive.h"
 #ifdef _WIN32
-#include <windows.h>
-#include <io.h>
-#include <fcntl.h>
-#define OPEN _wfopen
-#define RM _wremove
-#define READ L"rb"
 int wmain(int argc,wchar_t**argv){
 #else
-#include <unistd.h>
-#include <fcntl.h>
-#define OPEN fopen
-#define RM remove
-#define READ "rb"
 int main(int argc,char**argv){
 #endif
- if((argc!=4&&argc!=5)||!argv[1][0]||argv[1][1]||(argv[1][0]!='a'&&argv[1][0]!='x'))return 2;
- int profile=argc==5?argv[4][0]:'A';
- if(profile<'A'||profile>'D'||(argc==5&&(argv[1][0]!='a'||argv[4][1])))return 2;
+ if(argc<3||!argv[1][0]||argv[1][1])return 2;
  for(unsigned i=0;i<256;i++){uint32_t x=i;for(int j=0;j<8;j++)x=(x>>1)^((x&1)?0xedb88320u:0);tab[i]=x;}
+ int op=argv[1][0];
+ if(op=='m'){
+  if(argc<5||argv[3][0]<'A'||argv[3][0]>'D'||argv[3][1])return 2;
+  return make_tree(argv[2],argv[3][0],argc-4,argv+4)?0:6;
+ }
+ if(!((op=='a'&&(argc==4||argc==5))||(op=='x'&&argc==4)||(op=='t'&&argc==3)))return 2;
+ int profile=argc==5?argv[4][0]:'A';
+ if(profile<'A'||profile>'D'||(argc==5&&argv[4][1]))return 2;
  FILE*f=OPEN(argv[2],READ);if(!f)return 3;
-#ifdef _WIN32
- int fd=_wopen(argv[3],_O_BINARY|_O_WRONLY|_O_CREAT|_O_EXCL,0600);
- FILE*g=fd<0?NULL:_fdopen(fd,"wb");
-#else
- int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL,0600);
- FILE*g=fd<0?NULL:fdopen(fd,"wb");
-#endif
+ if(op!='a'){
+  FtzHeader h;
+  int version=read_header(f,&h);
+  if(version==3){
+   int ok=read_tree(f,&h,op=='x'?argv[3]:NULL);
+   fclose(f);return ok?0:7;
+  }
+  if(version<1||SEEK(f,0,SEEK_SET)){fclose(f);return 5;}
+  if(op=='t'){int ok=unpack(f,NULL);fclose(f);return ok?0:5;}
+ }
+ FILE*g=fresh(argv[3],0);
  if(!g){fclose(f);return 4;}
- int ok=argv[1][0]=='a'?pack(f,g,profile):unpack(f,g);
+ int ok=op=='a'?pack(f,g,profile):unpack(f,g);
  if(fclose(g)||ferror(f))ok=0;
  fclose(f);if(!ok)RM(argv[3]);return ok?0:5;
 }
