@@ -1,5 +1,5 @@
 """Test only a freshly launched FT Compress window on a disposable Windows runner.
-No changes to Explorer registrations. Run with the path to the desktop executable.
+By default leaves Explorer registrations alone. CI can test install and removal. Run with the path to the desktop executable.
 """
 import ctypes as ct, os, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -110,5 +110,57 @@ with tempfile.TemporaryDirectory() as tmp:
         close()
     finally:
         if 'app' in globals() and app.poll() is None:
+            app.terminate()
+            app.wait(10)
+
+# Explicit opt-in on a disposable GitHub-hosted Windows runner only.
+if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_ACTIONS")=="true":
+    import winreg
+    keys={r"*\shell\FTCompressLab.Pack":"--ft-pack",r"Directory\shell\FTCompressLab.Pack":"--ft-pack",
+          r"SystemFileAssociations\.ftz\shell\FTCompressLab.Test":"--ft-test"}
+    for ext in "ftz zip 7z rar tar gz bz2 xz zst".split():
+        keys["SystemFileAssociations\\."+ext+r"\shell\FTCompressLab.Extract"]="--ft-extract"
+    def state():
+        values={}
+        for k in keys:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\Classes\\"+k) as h:
+                    values[k]=winreg.QueryValue(h,"command")
+            except FileNotFoundError:
+                if winreg_key_exists(k):
+                    raise
+        return values
+    def winreg_key_exists(k):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\Classes\\"+k):return True
+        except FileNotFoundError:return False
+    def dialog_button(button):
+        x=None
+        while True:
+            x=find(None,x,"#32770",None)
+            if not x:return None
+            pid=w.DWORD()
+            owner(x,ct.byref(pid))
+            if pid.value==app.pid and visible(x) and enabled(x) and child(x,button):
+                return x
+    def toggle():
+        post(hwnd,273,21,child(hwnd,21))
+        for button in (6,1):
+            x=wait(lambda:dialog_button(button),'confirmation',10)
+            post(x,273,button,child(x,button))
+            wait(lambda:not visible(x) or not child(x,button),'closing dialog',10)
+        wait(lambda:enabled(hwnd),'return to app',5)
+    assert not state()
+    try:
+        launch()
+        toggle()
+        assert state()=={k:f'"{exe}" {arg} "%1"' for k,arg in keys.items()},state()
+        print("PASS: installed 12 per-user shell commands with quoted paths")
+        toggle()
+        assert not state()
+        print("PASS: removed all 12 shell commands")
+        close()
+    finally:
+        if app.poll() is None:
             app.terminate()
             app.wait(10)

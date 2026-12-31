@@ -22,4 +22,6 @@ jobs:
           Copy-Item test-binary/FTCompress.exe build/FTCompress-0.4/FTCompress.exe -Force
           if ((Get-FileHash build/FTCompress-0.4/FTCompress.exe).Hash -ne '4db4c94716f8db4ec76cae340a9685b9328c78d509d1c7d5ee5e27c5ee68b6e3') {throw 'GUI mismatch'}
       - name: Exercise Windows controls and operations
-        run: python -u test_windows.py build/FTCompress-0.4/FTCompress.exe
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python -u test_windows.py build/FTCompress-0.4/FTCompress.exe --check-shell
