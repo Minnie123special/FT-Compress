@@ -20,7 +20,7 @@ jobs:
           if ((Get-FileHash FTCompress-Lab-0.4-Win64.zip).Hash -ne 'fbdb6d432988a889c508d57f7c327e51eb3e5d71c3ee0de6b561faf412a19b2d') {throw 'Package mismatch'}
           Expand-Archive FTCompress-Lab-0.4-Win64.zip -DestinationPath build
           Copy-Item test-binary/FTCompress.exe build/FTCompress-0.4/FTCompress.exe -Force
-          if ((Get-FileHash build/FTCompress-0.4/FTCompress.exe).Hash -ne '4db4c94716f8db4ec76cae340a9685b9328c78d509d1c7d5ee5e27c5ee68b6e3') {throw 'GUI mismatch'}
+          if ((Get-FileHash build/FTCompress-0.4/FTCompress.exe).Hash -ne '79543d2ace23d0508c99d3253101e93d47b26006e58a86f2e6e1c4be2488ca11') {throw 'GUI mismatch'}
       - name: Exercise Windows controls and operations
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}

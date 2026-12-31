@@ -14,7 +14,7 @@ static int width=1020,height=680,navCount,cursor=-1,histCount;
 static WCHAR here[260],history[MAX_HISTORY][260],pinned[MAX_NAV][260],sideText[MAX_NAV][90];
 static HBRUSH editBrush;
 static HINSTANCE module;
-static int pageTop=170;
+static int pageTop=198;
 typedef struct{ WCHAR name[260];U bytes;FILETIME time;int directory; } Item;
 static Item *files;
 static int *shown,nFiles,nShown;
@@ -57,16 +57,9 @@ static int cmpItem(const void *u,const void *v){
  if(!d)d=StrCmpLogicalW(a->name,b->name);
  return reverseSort?-d:d;
 }
+#include "light.h"
 static void markColumn(void){
- HWND head=ListView_GetHeader(details);
- for(int i=0;i<4;i++){
-  HDITEMW col={0};col.mask=HDI_FORMAT;
-  if(Header_GetItem(head,i,&col)){
-   col.fmt&=~(HDF_SORTUP|HDF_SORTDOWN);
-   if(i==sortBy)col.fmt|=reverseSort?HDF_SORTDOWN:HDF_SORTUP;
-   Header_SetItem(head,i,&col);
-  }
- }
+ for(int i=0;i<8;i++)InvalidateRect(bar[i],NULL,FALSE);
 }
 static void fillList(int keep){
  WCHAR q[260];GetWindowTextW(filter,q,260);
@@ -74,7 +67,7 @@ static void fillList(int keep){
  ListView_SetItemState(details,-1,0,LVIS_FOCUSED|LVIS_SELECTED);
  ListView_SetItemCountEx(details,0,0);
  nShown=0;
- for(int i=0;i<nFiles;i++)if(!*q||StrStrIW(files[i].name,q))shown[nShown++]=i;
+ for(int i=0;i<nFiles;i++)if(matchesType(files+i)&&(!*q||StrStrIW(files[i].name,q)))shown[nShown++]=i;
  if(nShown>1)qsort(shown,nShown,sizeof(int),cmpItem);
  ListView_SetItemCountEx(details,nShown,0);
  if(keep&&pickCount){
@@ -90,13 +83,15 @@ static void fillList(int keep){
   if(first>=0)ListView_EnsureVisible(details,first,FALSE);
  }else if(!keep){
   clearChoice();
-  if(*q)swprintf(status,600,L"目前資料夾有 %d 個符合項目。清空搜尋欄即可顯示全部。",nShown);
+  if(*q||typeFilter)swprintf(status,600,L"目前資料夾有 %d 個符合項目。可調整搜尋和類型篩選。",nShown);
   else wcscpy(status,L"雙擊資料夾進入，Ctrl 或 Shift 多選。選好後可直接按「自動壓縮」。");
  }
  changing--;markColumn();InvalidateRect(details,NULL,TRUE);refresh();
 }
 static void enableBrowser(void){
  if(!ready)return;
+ for(int i=0;i<8;i++)EnableWindow(bar[i],!busy);
+ InvalidateRect(bar[0],NULL,FALSE);
  for(int i=0;i<4;i++)EnableWindow(nav[i],!busy&&(i==0?cursor>0:i==1?cursor+1<histCount:i==2?(*here&&!PathIsRootW(here)):1));
  EnableWindow(details,!busy);EnableWindow(places,!busy);EnableWindow(address,!busy);EnableWindow(filter,!busy);
 }
@@ -139,10 +134,7 @@ static int visit(LPCWSTR path,int record,int keep){
   wcscpy(history[++cursor],full);histCount=cursor+1;
  }
  wcscpy(here,full);SetWindowTextW(address,here);
- if(record||!keep)SetWindowTextW(filter,L"");
- int active=-1;
- for(int j=0;j<navCount;j++)if(!_wcsicmp(here,pinned[j]))active=j;
- SendMessageW(places,LB_SETCURSEL,active,0);
+ if(record){typeFilter=0;SetWindowTextW(filter,L"");}
  changing--;fillList(keep);
  return 1;
 fail:
@@ -177,15 +169,11 @@ static void browse(int id){
   else visit(p,1,0);
   SetFocus(details);return;
  }
- if(id==PLACES){
-  int i=(int)SendMessageW(places,LB_GETCURSEL,0,0);
-  if(i>=0&&i<navCount)visit(pinned[i],1,0);
- }
 }
 static void pin(LPCWSTR text,LPCWSTR path){
  if(navCount>=MAX_NAV||!*path||wcslen(path)>=260)return;
  wcscpy(pinned[navCount],path);wcscpy(sideText[navCount],text);
- SendMessageW(places,LB_ADDSTRING,0,(LPARAM)text);navCount++;
+ navCount++;
 }
 static void populatePlaces(void){
  WCHAR p[260];
@@ -254,6 +242,41 @@ static void browserMenu(void){
  if(cmd==91){automatic=1;refresh();cmd=12;}
  if(cmd)SendMessageW(win,WM_COMMAND,cmd,0);
 }
+static void orderBy(int column,int flip){
+ if(selectionPending)syncSelected();
+ reverseSort=flip?!reverseSort:column==1||column==3;sortBy=column;fillList(1);
+}
+static void topMenu(int id){
+ if(busy)return;
+ if(id==ALL){selectAll();return;}
+ if(id>=HEAD0&&id<=HEAD3){orderBy(id-HEAD0,sortBy==id-HEAD0);return;}
+ HWND src=id==PLACES?places:bar[id-ALL];RECT rect;GetWindowRect(src,&rect);
+ HMENU m=CreatePopupMenu();if(!m)return;
+ if(id==PLACES){
+  for(int i=0;i<navCount;i++)AppendMenuW(m,MF_STRING|(!_wcsicmp(here,pinned[i])?MF_CHECKED:0),100+i,sideText[i]);
+ }else if(id==ORDER||id==KIND){
+  for(int i=0;i<4;i++)AppendMenuW(m,MF_STRING|(i==(id==ORDER?sortBy:typeFilter)?MF_CHECKED:0),
+    100+i,id==ORDER?columns[i]:kinds[i]);
+  if(id==ORDER){
+   AppendMenuW(m,MF_SEPARATOR,0,NULL);
+   AppendMenuW(m,MF_STRING|(!reverseSort?MF_CHECKED:0),110,L"遞增");
+   AppendMenuW(m,MF_STRING|(reverseSort?MF_CHECKED:0),111,L"遞減");
+  }
+ }else{
+  int ids[]={11,14,15,16,21};LPCWSTR titles[]={L"只比較壓縮設定",L"進階壓縮…",L"驗證 FTZ",L"匯出比較結果 CSV…",L"Windows 右鍵選單…"};
+  for(int i=0;i<5;i++){
+   if(i==4)AppendMenuW(m,MF_SEPARATOR,0,NULL);
+   AppendMenuW(m,MF_STRING|(i<4&&!IsWindowEnabled(buttons[ids[i]-10])?MF_GRAYED:0),ids[i],titles[i]);
+  }
+ }
+ int cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON|(id==MORE?TPM_RIGHTALIGN:0),
+    id==MORE?rect.right:rect.left,rect.bottom+2,0,win,NULL);
+ DestroyMenu(m);if(!cmd)return;
+ if(id==PLACES){if(cmd>=100&&cmd<100+navCount)visit(pinned[cmd-100],1,0);}
+ else if(id==KIND){typeFilter=cmd-100;fillList(0);}
+ else if(id==ORDER){if(cmd>=110){reverseSort=cmd-110;fillList(1);}else orderBy(cmd-100,0);}
+ else SendMessageW(win,WM_COMMAND,cmd,0);
+}
 static void detailsEvent(NMHDR *nm){
  if(!ready||nm->hwndFrom!=details)return;
  if(nm->code==LVN_GETDISPINFOW){
@@ -296,46 +319,53 @@ static void detailsEvent(NMHDR *nm){
 static void drawLayout(void){
  if(!ready)return;
  RECT r;GetClientRect(win,&r);width=r.right;height=r.bottom;
- if(width<800||height<596)return;
- placeControl(tabs[0],212,12,114,38,1);
- placeControl(tabs[1],332,12,122,38,1);
- placeControl(autoButton,width-294,12,132,38,1);
- placeControl(menuButton,width-154,12,134,38,1);
- for(int i=0;i<4;i++)placeControl(nav[i],20+i*44,65,39,34,!view);
- placeControl(address,202,68,width-434,27,!view);
- placeControl(filter,width-166,68,145,27,!view);
- for(int i=0;i<7;i++){
-  int col=(width-32)/7;
-  placeControl(buttons[i],20+i*col,112,col-7,41,1);
- }
- placeControl(places,20,pageTop+36,158,height-pageTop-114,!view);
- placeControl(details,188,pageTop,width-208,height-pageTop-78,!view);
- ListView_SetColumnWidth(details,0,width-208-398);
+ if(width<830||height<380)return;
+ int search=width>=1000?244:172;
+ placeControl(bar[0],10,13,34,36,!view);
+ placeControl(bar[1],48,13,123,36,!view);
+ placeControl(bar[2],176,13,123,36,!view);
+ placeControl(tabs[0],view?18:310,13,84,36,view||width>=1000);
+ placeControl(tabs[1],view?108:width>=1000?400:312,13,92,36,1);
+ placeControl(buttons[0],width-search-202,12,126,38,1);
+ placeControl(filter,width-search-33,20,search-45,23,!view);
+ placeControl(bar[3],width-53,13,40,36,1);
+ placeControl(autoButton,14,71,138,34,1);
+ placeControl(buttons[1],width-322,71,88,34,1);
+ placeControl(buttons[3],width-224,71,96,34,1);
+ placeControl(buttons[2],width-118,71,104,34,1);
+ placeControl(buttons[4],width-344,121,102,34,view);
+ placeControl(buttons[5],width-235,121,105,34,view||busy);
+ placeControl(buttons[6],width-124,121,110,34,view);
+ for(int i=0;i<4;i++)placeControl(nav[i],12+i*37,121,34,34,!view);
+ placeControl(places,165,121,124,34,!view);
+ placeControl(address,308,127,width-336-(busy?220:0),23,!view);
+ for(int i=0;i<4;i++)placeControl(bar[i+4],columnLeft(i),162,columnRight(i)-columnLeft(i),36,!view);
+ placeControl(details,0,pageTop,width,height-pageTop-FOOT,!view);
+ ListView_SetColumnWidth(details,0,width-GetSystemMetrics(SM_CXVSCROLL)-4);
  InvalidateRect(win,NULL,TRUE);
 }
 static void createBrowser(void){
  tabs[0]=widget(L"BUTTON",L"檔案瀏覽",BS_OWNERDRAW,TAB_FILES);
  tabs[1]=widget(L"BUTTON",L"壓縮比較",BS_OWNERDRAW,TAB_COMPARE);
- LPCWSTR arrows[]={L"←",L"→",L"↑",L"↻"};
+ LPCWSTR arrows[]={L"返回",L"前進",L"上層",L"重新整理"};
  for(int i=0;i<4;i++)nav[i]=widget(L"BUTTON",arrows[i],BS_OWNERDRAW,GO_BACK+i);
+ LPCWSTR labels[]={L"全選",L"排序",L"類型篩選",L"更多選項"};
+ for(int i=0;i<8;i++)bar[i]=widget(L"BUTTON",i<4?labels[i]:columns[i-4],BS_OWNERDRAW,ALL+i);
  address=widget(L"EDIT",L"",ES_AUTOHSCROLL,ADDRESS);
  filter=widget(L"EDIT",L"",ES_AUTOHSCROLL,FILTER);
  SendMessageW(address,EM_SETLIMITTEXT,255,0);SendMessageW(filter,EM_SETLIMITTEXT,255,0);
- SendMessageW(filter,EM_SETCUEBANNER,TRUE,(LPARAM)L"檔名");
- SendMessageW(address,EM_SETMARGINS,EC_LEFTMARGIN,8);SendMessageW(filter,EM_SETMARGINS,EC_LEFTMARGIN,8);
- editBrush=CreateSolidBrush(panel);
- places=widget(L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,PLACES);
- SendMessageW(places,LB_SETITEMHEIGHT,0,35);
- details=widget(WC_LISTVIEWW,L"",LVS_OWNERDATA|LVS_REPORT|LVS_SHOWSELALWAYS|LVS_SHAREIMAGELISTS,DETAILS);
- ListView_SetExtendedListViewStyle(details,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
- ListView_SetBkColor(details,panel);ListView_SetTextBkColor(details,panel);ListView_SetTextColor(details,white);
- SHFILEINFOW sfi={0};HIMAGELIST icons=(HIMAGELIST)SHGetFileInfoW(L"ft.txt",FILE_ATTRIBUTE_NORMAL,&sfi,sizeof sfi,SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX|SHGFI_SMALLICON);
- if(icons)ListView_SetImageList(details,icons,LVSIL_SMALL);
- LPCWSTR cols[]={L"名稱",L"修改日期",L"類型",L"大小"};int sizes[]={260,165,95,110};
- for(int i=0;i<4;i++){
-  LVCOLUMNW c={0};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)cols[i];c.cx=sizes[i];c.fmt=i==3?LVCFMT_RIGHT:LVCFMT_LEFT;
-  ListView_InsertColumn(details,i,&c);
- }
+ SendMessageW(address,EM_SETMARGINS,EC_LEFTMARGIN,5);SendMessageW(filter,EM_SETMARGINS,EC_LEFTMARGIN,2);
+ editBrush=CreateSolidBrush(PAPER);
+ places=widget(L"BUTTON",L"常用位置",BS_OWNERDRAW,PLACES);
+ details=widget(WC_LISTVIEWW,L"",LVS_OWNERDATA|LVS_REPORT|LVS_SHOWSELALWAYS|LVS_OWNERDRAWFIXED|LVS_NOCOLUMNHEADER,DETAILS);
+ ListView_SetExtendedListViewStyle(details,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
+ ListView_SetBkColor(details,PAPER);ListView_SetTextBkColor(details,PAPER);ListView_SetTextColor(details,INK);
+ SHFILEINFOW sfi={0};icons=(HIMAGELIST)SHGetFileInfoW(L"ft.txt",FILE_ATTRIBUTE_NORMAL,&sfi,sizeof sfi,SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX|SHGFI_SMALLICON);
+ LVCOLUMNW c={0};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=L"名稱";c.cx=800;ListView_InsertColumn(details,0,&c);
+ SetWindowSubclass(filter,hintEdit,2,0);
+ SetWindowSubclass(details,rowInput,1,0);
+ for(HWND h=GetWindow(win,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT))
+  if(h!=filter&&h!=address&&h!=details)SetWindowSubclass(h,buttonTracking,1,0);
  populatePlaces();ready=1;drawLayout();
  WCHAR start[260];wcscpy(start,dir);PathRemoveFileSpecW(start);
  if(!visit(start,1,0)&&navCount)visit(pinned[0],1,0);
@@ -365,7 +395,7 @@ static int browserKey(MSG *m){
   if(alt&&(key==VK_LEFT||key==VK_RIGHT)){browse(key==VK_LEFT?GO_BACK:GO_FORWARD);return 1;}
   if((alt&&key==VK_UP)||key==VK_BACK){browse(GO_UP);return 1;}
   if(f==details){
-   if(ctrl&&key=='A'){ListView_SetItemState(details,-1,LVIS_SELECTED,LVIS_SELECTED);return 1;}
+   if(ctrl&&key=='A'){if(ListView_GetSelectedCount(details)!=(UINT)nShown)selectAll();return 1;}
    if(key==VK_RETURN){activate(ListView_GetNextItem(details,-1,LVNI_FOCUSED));return 1;}
   }
  }

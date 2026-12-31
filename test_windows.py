@@ -48,6 +48,39 @@ def launch(*args):
     global app,hwnd
     app=subprocess.Popen([exe,*args])
     hwnd=wait(window,'opening the explorer window')
+def preview():
+    # Only the test process client area, with synthetic inputs on the Windows CI runner.
+    import zlib,base64,struct
+    if os.getenv("RUNNER_ENVIRONMENT")!="github-hosted":return
+    g=ct.WinDLL("gdi32")
+    getdc=proc("GetDC",w.HDC,w.HWND)
+    release=proc("ReleaseDC",ct.c_int,w.HWND,w.HDC)
+    paint=proc("PrintWindow",w.BOOL,w.HWND,w.HDC,w.UINT)
+    getrect=proc("GetClientRect",w.BOOL,w.HWND,ct.POINTER(w.RECT))
+    r=w.RECT()
+    assert getrect(hwnd,ct.byref(r))
+    width,height=r.right,r.bottom
+    g.CreateCompatibleDC.restype=g.CreateDIBSection.restype=g.SelectObject.restype=ct.c_void_p
+    dc=ct.c_void_p(getdc(hwnd))
+    mem=ct.c_void_p(g.CreateCompatibleDC(dc))
+    buf=ct.c_void_p()
+    info=struct.pack("<IiiHH6I",40,width,-height,1,32,0,0,0,0,0,0)
+    bmp=ct.c_void_p(g.CreateDIBSection(dc,info,0,ct.byref(buf),None,0))
+    assert bmp and mem
+    prev=ct.c_void_p(g.SelectObject(mem,bmp))
+    try:
+        assert paint(hwnd,mem,1)
+        g.GdiFlush()
+        raw=ct.string_at(buf,4*width*height)
+        encoded=base64.b64encode(zlib.compress(raw,9)).decode()
+        print("FRAME",width,height,len(encoded))
+        for n in range(0,len(encoded),2400):print('PIXEL',encoded[n:n+2400])
+    finally:
+        g.SelectObject(mem,prev)
+        g.DeleteObject(bmp)
+        g.DeleteDC(mem)
+        release(hwnd,dc)
+
 def close():
     post(hwnd,16,0,0)
     assert app.wait(timeout=10)==0
@@ -72,7 +105,25 @@ with tempfile.TemporaryDirectory() as tmp:
         assert send(child(hwnd,39),0x1032,0,0)==2
         assert enabled(child(hwnd,12)) and not enabled(child(hwnd,13))
         print('PASS: multiselect, file count, enabled commands',flush=True)
-        move(hwnd,20,20,960,700,True)
+        move(hwnd,20,20,1100,526,True)
+        assert visible(child(hwnd,43)) and visible(child(hwnd,40))
+        click(40)
+        assert send(child(hwnd,39),0x1032,0,0)==4
+        click(40)
+        assert send(child(hwnd,39),0x1032,0,0)==0
+        def tick(i):
+            send(child(hwnd,39),513,1,27+((21+i*42)<<16))
+            send(child(hwnd,39),514,0,27+((21+i*42)<<16))
+        tick(1)
+        tick(2)
+        assert send(child(hwnd,39),0x1032,0,0)==2
+        click(47)
+        assert send(child(hwnd,39),0x1032,0,0)==2
+        print("PASS: select all, clear, individual checkboxes and sort")
+        setedit(36,r"C:\Users\FT\Downloads")
+        time.sleep(.2)
+        preview()
+        move(hwnd,20,20,890,490,True)
         click(31)
         assert not visible(child(hwnd,39))
         click(30)
