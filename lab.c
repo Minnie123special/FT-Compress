@@ -481,15 +481,15 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR args,int show){
  module=inst;CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
- INITCOMMONCONTROLSEX ctrls={sizeof ctrls,ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};
- if(!InitCommonControlsEx(&ctrls))return 1;
- DWORD len=GetModuleFileNameW(NULL,dir,260);if(!len||len>=245)return 1;
+ INITCOMMONCONTROLSEX ctrls={sizeof ctrls,ICC_LISTVIEW_CLASSES};
+ if(!InitCommonControlsEx(&ctrls))return 11;
+ DWORD len=GetModuleFileNameW(NULL,dir,260);if(!len||len>=245)return 12;
  wcscpy(wcsrchr(dir,L'\\'),L"\\engine");
  WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"FTLab";wc.hCursor=LoadCursor(NULL,IDC_ARROW);RegisterClassW(&wc);
  DWORD style=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;
  RECT rect={0,0,1020,680};AdjustWindowRect(&rect,style,FALSE);
  win=CreateWindowW(wc.lpszClassName,L"FT Compress 0.4.1   /   檔案管理",style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,NULL,NULL,inst,NULL);
- if(!win)return 1;
+ if(!win)return 1000+GetLastError();
  for(int i=0;i<3;i++)font[i]=CreateFontW(i==2?-26:i?-17:-15,0,0,0,i?700:400,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft JhengHei UI");
  LPCWSTR titles[]={L"選擇檔案",L"只比較",L"自動壓縮",L"解壓縮",L"進階壓縮",L"停止比較",L"匯出 CSV"};
  for(int i=0;i<7;i++)buttons[i]=CreateWindowW(L"BUTTON",titles[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,i?24+130*(i-1):672,i?530:66,i?122:124,i?48:56,win,(HMENU)(INT_PTR)(10+i),inst,NULL);

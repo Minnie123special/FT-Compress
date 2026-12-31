@@ -343,7 +343,7 @@ static void createBrowser(void){
 static int browserKey(MSG *m){
  if(m->message!=WM_KEYDOWN&&m->message!=WM_SYSKEYDOWN)return 0;
  int key=(int)m->wParam,ctrl=GetKeyState(VK_CONTROL)&0x8000,alt=GetKeyState(VK_MENU)&0x8000;
- HWND f=GetFocus();
+ HWND f=m->hwnd;
  if(ctrl&&key==VK_TAB){changePage(!view);return 1;}
  if(busy)return 0;
  if(!view&&ctrl&&(key=='L'||key=='F')){
