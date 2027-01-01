@@ -4,14 +4,13 @@
 #include <wchar.h>
 #include <stdio.h>
 typedef struct {const wchar_t *type,*id,*label,*arg;int button;} MenuVerb;
-#define FT_PACK(type) {type,L"FTCompressLab.Pack",L"FT Compress 自動壓縮（F＋G）",L"--ft-pack",12}
-#define FT_EXTRACT(type) {L"SystemFileAssociations\\." type,L"FTCompressLab.Extract",L"FT Compress 解壓到新資料夾",L"--ft-extract",13}
+#define FT_PACK(type) {type,L"FTCompressLab.Pack",L"FT Compress 壓縮…",L"--ft-pack",12}
+#define FT_EXTRACT(type) {L"SystemFileAssociations\\." type,L"FTCompressLab.Extract",L"FT Compress 解壓縮到新資料夾",L"--ft-extract",13}
 static const MenuVerb verbs[]={
  FT_PACK(L"*"),FT_PACK(L"Directory"),
  FT_EXTRACT(L"ftz"),FT_EXTRACT(L"zip"),FT_EXTRACT(L"7z"),
  FT_EXTRACT(L"rar"),FT_EXTRACT(L"tar"),FT_EXTRACT(L"gz"),
  FT_EXTRACT(L"bz2"),FT_EXTRACT(L"xz"),FT_EXTRACT(L"zst"),
- {L"SystemFileAssociations\\.ftz",L"FTCompressLab.Test",L"FT Compress 驗證 FTZ",L"--ft-test",15}
 };
 #define FT_COUNT (sizeof verbs/sizeof verbs[0])
 static int shellButton(const wchar_t *arg){
@@ -65,7 +64,9 @@ static void menuDialog(HWND win){
  WCHAR exe[260],path[FT_COUNT][256],cmd[FT_COUNT][600];
  DWORD len=GetModuleFileNameW(NULL,exe,260);
  if(!len||len>=245)return;
- int installed=0;
+ LPCWSTR legacy=L"Software\\Classes\\SystemFileAssociations\\.ftz\\shell\\FTCompressLab.Test";
+ int oldTest=verbState(legacy)==1;
+ int installed=oldTest;
  for(size_t i=0;i<FT_COUNT;i++){
   if(!verbStrings(i,exe,path[i],cmd[i])){
    MessageBoxW(win,L"請將程式放到較短且不含百分號的路徑。",L"FT Compress",MB_ICONWARNING);return;
@@ -86,11 +87,12 @@ static void menuDialog(HWND win){
  }
  LPCWSTR question=installed?
  L"移除目前帳號的 FT Compress 右鍵選單？\n\n這不會刪除程式或壓縮檔。":
- L"為目前帳號加入檔案總管右鍵選單？\n\n• 檔案或資料夾：F＋G 自動壓縮\n• 支援的壓縮檔：解壓到新資料夾\n• FTZ：驗證完整性\n\n請先把程式放在固定位置。這不會更改預設開啟程式。";
+ L"為目前帳號加入檔案總管右鍵選單？\n\n• 檔案或資料夾：壓縮（預選 ZIP）\n• 支援的壓縮檔：解壓縮到新資料夾\n\n請先把程式放在固定位置。這不會更改預設開啟程式。";
  if(MessageBoxW(win,question,L"FT Compress  /  右鍵選單",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
  int ok=1;
  if(installed){
   for(size_t i=0;i<FT_COUNT;i++)if(!removeVerb(path[i]))ok=0;
+  if(oldTest&&!removeVerb(legacy))ok=0;
  }else{
   for(size_t i=0;i<FT_COUNT;i++)if(!addVerb(i,path[i],cmd[i],exe)){
    ok=0;while(i)removeVerb(path[--i]);break;
@@ -98,7 +100,7 @@ static void menuDialog(HWND win){
  }
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,NULL,NULL);
  MessageBoxW(win,!ok?L"無法完成變更。請確認權限，再按一次「右鍵選單」檢查。":
-  installed?L"已移除 FT Compress 右鍵選單。":L"已加入右鍵選單。Windows 11 可在「顯示其他選項」找到。再按一次「右鍵選單」即可移除。",
+  installed?L"已移除舊選單。如需使用這個版本，請再按一次「Windows 右鍵選單」加入。":L"已加入右鍵選單。Windows 11 可在「顯示其他選項」找到。再按一次「右鍵選單」即可移除。",
   L"FT Compress",ok?MB_ICONINFORMATION:MB_ICONWARNING);
 }
 #endif

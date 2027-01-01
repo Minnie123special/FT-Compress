@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Load the verified v0.4 engines and new GUI
+      - name: Load verified 7-Zip components and direct mode binaries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -20,7 +20,9 @@ jobs:
           if ((Get-FileHash FTCompress-Lab-0.4-Win64.zip).Hash -ne 'fbdb6d432988a889c508d57f7c327e51eb3e5d71c3ee0de6b561faf412a19b2d') {throw 'Package mismatch'}
           Expand-Archive FTCompress-Lab-0.4-Win64.zip -DestinationPath build
           Copy-Item test-binary/FTCompress.exe build/FTCompress-0.4/FTCompress.exe -Force
-          if ((Get-FileHash build/FTCompress-0.4/FTCompress.exe).Hash -ne 'f59ea2e0ad13813b60e2a71d9529b3cfda2072873962f06a7512d60d2c2b8387') {throw 'GUI mismatch'}
+          if ((Get-FileHash build/FTCompress-0.4/FTCompress.exe).Hash -ne '1c3d09a3f45cd0d542092738e09c1367eb1f9a6331a739c24586a1c6ce642b73') {throw 'GUI mismatch'}
+          Copy-Item test-binary/ftz.exe build/FTCompress-0.4/engine/ftz.exe -Force
+          if ((Get-FileHash build/FTCompress-0.4/engine/ftz.exe).Hash -ne '252b321b0d81e1266fd4011f4af31dffab83d7905ab95ba9173824d8712af514') {throw 'Engine mismatch'}
       - name: Exercise Windows controls and operations
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}

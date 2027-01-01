@@ -79,14 +79,13 @@ static void drawButton(DRAWITEMSTRUCT *di){
  int id=di->CtlID;RECT r=di->rcItem;HDC dc=di->hDC;
  int x=r.right/2,y=r.bottom/2,off=!!(di->itemState&ODS_DISABLED);
  int hot=hover==di->hwndItem&&!off,down=!!(di->itemState&ODS_SELECTED);
- int strip=id==20||id==12||id==13||id==11||id==15;
+ int strip=id==12||id==13;
  COLORREF ground=strip?WASH:PAPER;
- int primary=id==10||(id==12&&!off)||(id==15&&busy&&!off);
- int active=id==TAB_FILES+view;
+ int primary=!off&&(id==13||(id==12&&!archiveSelected()));
  COLORREF fill=primary?(down?RGB(0,89,170):hot?RGB(0,105,193):BLUE):
-  down?RGB(201,229,252):hot?RGB(219,237,253):active?WASH:strip&&id!=20?PAPER:ground;
+  down?RGB(201,229,252):hot?RGB(219,237,253):strip?PAPER:ground;
  if(id>=HEAD0&&id<=HEAD3)ground=fill=hot?LINE:SOFT;
- COLORREF ink=off?PALE:primary?PAPER:active||id==20||hot?BLUE:INK;
+ COLORREF ink=off?PALE:primary?PAPER:id==10||hot?BLUE:INK;
  box(dc,r,ground);pill(dc,r,fill,fill,12);
  WCHAR name[90];GetWindowTextW(di->hwndItem,name,90);
  if(id==ALL){
@@ -107,10 +106,10 @@ static void drawButton(DRAWITEMSTRUCT *di){
   label(dc,t,id==ORDER?columns[sortBy]:id==KIND?kinds[typeFilter]:name,0,ink,DT_LEFT);
   symbol(dc,r.right-14,y,L"\xe70d",ink);
  }else{
-  LPCWSTR icon=id==10?L"\xe710":id==12?L"\xe896":id==13?L"\xe898":id==20?L"\xe945":NULL;
+  LPCWSTR icon=id==10?L"\xe710":id==12?L"\xe896":id==13?L"\xe898":NULL;
   RECT t=r;
   if(icon){symbol(dc,19,y,icon,ink);t.left+=24;}
-  label(dc,t,name,primary||id==20,ink,DT_CENTER|DT_END_ELLIPSIS);
+  label(dc,t,name,primary,ink,DT_CENTER|DT_END_ELLIPSIS);
  }
  if(di->itemState&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(dc,&r);}
 }

@@ -150,7 +150,7 @@ static int unpack(FILE*f,FILE*g){
  }return 0;
 }
 #include "archive.h"
-#include "sample.h"
+
 #ifdef _WIN32
 int wmain(int argc,wchar_t**argv){
 #else
@@ -159,7 +159,6 @@ int main(int argc,char**argv){
  if(argc<3||!argv[1][0]||argv[1][1])return 2;
  for(unsigned i=0;i<256;i++){uint32_t x=i;for(int j=0;j<8;j++)x=(x>>1)^((x&1)?0xedb88320u:0);tab[i]=x;}
  int op=argv[1][0];
- if(op=='s')return argc>=5&&make_sample(argv[2],argv[3],argc-4,argv+4)?0:8;
  if(op=='m'){
   if(argc<5||argv[3][0]<'A'||argv[3][0]>'D'||argv[3][1])return 2;
   return make_tree(argv[2],argv[3][0],argc-4,argv+4)?0:6;

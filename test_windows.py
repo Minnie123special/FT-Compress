@@ -18,6 +18,18 @@ child=proc("GetDlgItem",w.HWND,w.HWND,ct.c_int)
 visible=proc("IsWindowVisible",w.BOOL,w.HWND)
 enabled=proc("IsWindowEnabled",w.BOOL,w.HWND)
 move=proc("MoveWindow",w.BOOL,w.HWND,ct.c_int,ct.c_int,ct.c_int,ct.c_int,w.BOOL)
+# Count short-lived children as well as long-running ones in this test's job.
+def counter():
+    k=ct.WinDLL("kernel32",use_last_error=True)
+    k.CreateJobObjectW.restype=w.HANDLE
+    job=w.HANDLE(k.CreateJobObjectW(None,None))
+    assert job and k.AssignProcessToJobObject(job,w.HANDLE(-1)),ct.get_last_error()
+    def total():
+        info=(ct.c_ulonglong*6)()
+        assert k.QueryInformationJobObject(job,1,ct.byref(info),ct.sizeof(info),None)
+        return int.from_bytes(bytes(info)[36:40],'little')
+    return total
+processes=counter()
 def wait(check,desc,timeout=30):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
@@ -48,7 +60,7 @@ def launch(*args):
     global app,hwnd
     app=subprocess.Popen([exe,*args])
     hwnd=wait(window,'opening the explorer window')
-def preview():
+def preview(hwnd):
     # Only the test process client area, with synthetic inputs on the Windows CI runner.
     import zlib,base64,struct
     if os.getenv("RUNNER_ENVIRONMENT")!="github-hosted":return
@@ -81,6 +93,28 @@ def preview():
         g.DeleteDC(mem)
         release(hwnd,dc)
 
+def choose(index=0,cancel=False,capture=False):
+    def dialog():
+        x=None
+        while True:
+            x=find(None,x,"#32770",None)
+            if not x:return None
+            pid=w.DWORD()
+            owner(x,ct.byref(pid))
+            if pid.value==app.pid and visible(x) and child(x,201) and child(x,1):return x
+    box=wait(dialog,'compression format dialog',8)
+    options=child(box,201)
+    assert send(options,0x146,0,0)==6
+    assert send(options,0x147,0,0)==0
+    assert not enabled(hwnd)
+    if capture:preview(box)
+    if index:
+        assert send(options,0x14e,index,0)==index
+        send(box,273,201+(1<<16),options)
+    if cancel:post(child(box,2),0xf5,0,0)
+    elif index:post(child(box,1),0xf5,0,0)
+    else:post(child(box,1),256,13,0)
+    wait(lambda:not visible(box),'dialog close',8)
 def close():
     post(hwnd,16,0,0)
     assert app.wait(timeout=10)==0
@@ -121,9 +155,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert send(child(hwnd,39),0x1032,0,0)==2
         print("PASS: select all, clear, individual checkboxes and sort")
         move(hwnd,20,20,890,490,True)
-        click(31)
-        assert not visible(child(hwnd,39))
-        click(30)
+        assert not any(child(hwnd,n) for n in (11,15,16,20,30,31))
+        assert text(12)=="壓縮" and text(13)=="解壓縮"
+        print('PASS: no benchmark controls')
         assert visible(child(hwnd,39))
         setedit(37,'.txt')
         assert count()==2 and not enabled(child(hwnd,12))
@@ -138,7 +172,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert count()==0
         click(34)
         assert count()==4
-        print('PASS: tabs, live filter, resize, address, back, forward and parent',flush=True)
+        print('PASS: live filter, resize, address, back, forward and parent',flush=True)
         close()
         # A dedicated directory of synthetic inputs for the UI capture.
         import zipfile
@@ -159,7 +193,20 @@ with tempfile.TemporaryDirectory() as tmp:
         move(hwnd,20,20,1100,538,True)
         setedit(36,r"C:\Users\FT\Downloads")
         time.sleep(.2)
-        preview()
+        before=processes()
+        post(child(hwnd,12),0xf5,0,0)
+        choose(cancel=True)
+        assert processes()==before and not (samples/'FT-Pack.zip').exists()
+        print("PASS: Cancel starts no engine and writes no file")
+        post(child(hwnd,12),0xf5,0,0)
+        choose(capture=True)
+        bundle=samples/'FT-Pack.zip'
+        wait(lambda:bundle.exists() and enabled(child(hwnd,10)),'multi ZIP',15)
+        assert processes()==before+1,processes()-before
+        with zipfile.ZipFile(bundle) as z:
+            assert set(z.namelist())=={first.name,second.name},z.namelist()
+            assert z.read(first.name)==first.read_bytes() and z.read(second.name)==second.read_bytes()
+        print('PASS: two Chinese names, ZIP default, Enter, exactly one engine')
         close()
         launch('--ft-extract',arc)
         restored=root/'demo.ftz.unpacked'/'demo'
@@ -167,15 +214,51 @@ with tempfile.TemporaryDirectory() as tmp:
         assert restored.read_bytes()==data
         print('PASS: extract to new folder',flush=True)
         close()
+        packed=root/'a one.txt.zip'
+        before=processes()
         launch('--ft-pack',a)
-        wait(lambda:any(root.glob('a one.txt.*')) and enabled(child(hwnd,10)),'pack',60)
-        assert enabled(child(hwnd,16))
-        packed=next(root.glob('a one.txt.*'))
-        if packed.suffix=='.ftz':
-            subprocess.run([engine,'t',packed],check=True)
-        else:
-            subprocess.run([engine.parent/'7z.exe','t','--',packed],check=True)
-        print('PASS: F+G, nine settings and output integrity',flush=True)
+        choose()
+        wait(lambda:packed.exists() and enabled(child(hwnd,10)),'pack')
+        assert processes()==before+2,processes()-before
+        with zipfile.ZipFile(packed) as z:
+            assert z.read(a.name)==data
+        print('PASS: shell compression used only GUI + one engine')
+        close()
+        original=packed.read_bytes()
+        launch('--ft-pack',a)
+        choose()
+        wait(lambda:(root/'a one.txt (2).zip').exists() and enabled(child(hwnd,10)),'name collision')
+        assert packed.read_bytes()==original
+        close()
+        print('PASS: existing ZIP preserved')
+        before=processes()
+        launch('--ft-extract',packed)
+        restored=root/'a one.txt.zip.unpacked'/a.name
+        wait(lambda:restored.exists() and enabled(child(hwnd,10)),'unzip',20)
+        assert restored.read_bytes()==data
+        assert processes()==before+2,processes()-before
+        print('PASS: ZIP extraction, byte-for-byte match with one engine')
+        close()
+        (sub/'inside.txt').write_bytes(data)
+        launch('--ft-pack',sub)
+        choose()
+        wait(lambda:(root/'folder.zip').exists() and enabled(child(hwnd,10)),'folder')
+        with zipfile.ZipFile(root/'folder.zip') as z:
+            assert z.read('folder/inside.txt')==data
+        close()
+        print('PASS: directory compression')
+        launch(b)
+        post(child(hwnd,12),0xf5,0,0)
+        choose(3)
+        out=root/'b.txt.ftz'
+        wait(lambda:out.exists() and enabled(child(hwnd,10)),'FTZ B')
+        assert out.read_bytes()[:5]==b'FTZ2B'
+        post(child(hwnd,12),0xf5,0,0)
+        choose(1)
+        out=root/'b.txt.7z'
+        wait(lambda:out.exists() and enabled(child(hwnd,10)),'7z')
+        subprocess.run([engine.parent/'7z.exe','t','--',out],check=True,stdout=subprocess.DEVNULL)
+        print('PASS: manual FTZ B, 7z and default ZIP on every open')
         close()
     finally:
         if 'app' in globals() and app.poll() is None:
@@ -185,8 +268,7 @@ with tempfile.TemporaryDirectory() as tmp:
 # Explicit opt-in on a disposable GitHub-hosted Windows runner only.
 if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_ACTIONS")=="true":
     import winreg
-    keys={r"*\shell\FTCompressLab.Pack":"--ft-pack",r"Directory\shell\FTCompressLab.Pack":"--ft-pack",
-          r"SystemFileAssociations\.ftz\shell\FTCompressLab.Test":"--ft-test"}
+    keys={r"*\shell\FTCompressLab.Pack":"--ft-pack",r"Directory\shell\FTCompressLab.Pack":"--ft-pack"}
     for ext in "ftz zip 7z rar tar gz bz2 xz zst".split():
         keys["SystemFileAssociations\\."+ext+r"\shell\FTCompressLab.Extract"]="--ft-extract"
     def state():
@@ -194,6 +276,8 @@ if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="gi
         for k in keys:
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Software\\Classes\\"+k) as h:
+                    title=winreg.QueryValueEx(h,"MUIVerb")[0]
+                    assert title==("FT Compress 壓縮…" if keys[k]=="--ft-pack" else "FT Compress 解壓縮到新資料夾")
                     values[k]=winreg.QueryValue(h,"command")
             except FileNotFoundError:
                 if winreg_key_exists(k):
@@ -225,10 +309,10 @@ if sys.argv[2:]==['--check-shell'] and os.environ.get("RUNNER_ENVIRONMENT")=="gi
         launch()
         toggle()
         assert state()=={k:f'"{exe}" {arg} "%1"' for k,arg in keys.items()},state()
-        print("PASS: installed 12 per-user shell commands with quoted paths")
+        print("PASS: installed 11 per-user shell commands with quoted paths")
         toggle()
         assert not state()
-        print("PASS: removed all 12 shell commands")
+        print("PASS: removed all 11 shell commands")
         close()
     finally:
         if app.poll() is None:

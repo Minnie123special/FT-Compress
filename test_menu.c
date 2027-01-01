@@ -17,13 +17,12 @@ int main(void){
   switch(verbs[i].button){
    case 12:assert(wcsstr(cmd,L"\" --ft-pack "));n[0]++;break;
    case 13:assert(wcsstr(cmd,L"\" --ft-extract "));n[1]++;break;
-   case 15:assert(wcsstr(cmd,L"\" --ft-test "));n[2]++;break;
    default:assert(0);
   }
  }
- assert(n[0]==2&&n[1]==9&&n[2]==1);
+ assert(n[0]==2&&n[1]==9&&n[2]==0);
  assert(!shellButton(L"--unexpected"));
  assert(!verbStrings(0,L"C:\\%1\\fake.exe",path,cmd));
  assert(!verbStrings(0,L"bad\"arg",path,cmd));
- puts("12 distinct Explorer registrations and launch argument mappings passed");
+ puts("11 distinct Explorer registrations and launch argument mappings passed");
 }
