@@ -188,6 +188,13 @@ with tempfile.TemporaryDirectory() as tmp:
             z.write(second,second.name)
         (samples/'demo.ftz').write_bytes(arc.read_bytes())
         (samples/'FT Compress 使用說明.md').write_text('FT Compress\n'*820)
+        # Job counters also include any OS console helper created for a
+        # CREATE_NO_WINDOW console app. Calibrate with a single matching launch.
+        before=processes()
+        subprocess.run([engine.parent/'7z.exe','i'],check=True,creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.DEVNULL)
+        cli=processes()-before
+        assert cli in (1,2),cli
+        print('PASS: single 7z.exe reference process count',cli)
         launch(first,second)
         wait(lambda:count()==6,'preview items')
         move(hwnd,20,20,1100,538,True)
@@ -202,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
         choose(capture=True)
         bundle=samples/'FT-Pack.zip'
         wait(lambda:bundle.exists() and enabled(child(hwnd,10)),'multi ZIP',15)
-        assert processes()==before+1,processes()-before
+        assert processes()==before+cli,processes()-before
         with zipfile.ZipFile(bundle) as z:
             assert set(z.namelist())=={first.name,second.name},z.namelist()
             assert z.read(first.name)==first.read_bytes() and z.read(second.name)==second.read_bytes()
@@ -217,9 +224,10 @@ with tempfile.TemporaryDirectory() as tmp:
         packed=root/'a one.txt.zip'
         before=processes()
         launch('--ft-pack',a)
+        assert processes()==before+1
         choose()
         wait(lambda:packed.exists() and enabled(child(hwnd,10)),'pack')
-        assert processes()==before+2,processes()-before
+        assert processes()==before+1+cli,processes()-before
         with zipfile.ZipFile(packed) as z:
             assert z.read(a.name)==data
         print('PASS: shell compression used only GUI + one engine')
